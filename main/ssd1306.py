@@ -101,83 +101,90 @@ _OSCILLATOR_FREQUENCY: int = const(0xD5)
 _CHARGE_PUMP: int = const(0x8D)
 _DISPLAY: int = const(0xAE)
 
-i2c: I2C = I2C(sda = Pin(16), scl = Pin(17))
-
-i2c.writeto_mem(_SLAVE_ADDRESS, _CONTROL_BYTE | 0x00, bytearray([
-    _MUX_RATIO, 0x3F,
-    _DISPLAY_OFFSET, 0x00,
-    _DISPLAY_START_LINE,
-    _SEGMENT_REMAP | 0x00,
-    _COM_OUTPUT_SCAN_DIRECTION | 0x00,
-    _COM_PINS_HARDWARE_CONFIGURATION, 0x12,
-    _CONTRAST_CONTROL, 0x7F,
-    _MEMORY_ADDRESS_MODE, 0x00,
-    _COLUMN_ADDRESS, 0x00, 0x7F,
-    _PAGE_ADDRESS, 0x00, 0x07,
-    _ENTIRE_DISPLAY | 0x00,
-    _NORMAL_DISPLAY | 0x00,
-    _OSCILLATOR_FREQUENCY, 0x80,
-    _CHARGE_PUMP, 0x14,
-    _DISPLAY | 0x01
-]))
-
-_COMMONS: int = const(0x80)
-_SEGMENTS: int = const(0x40)
 _BYTE: int = const(0x08)
 
-_RAW_WIDTH: int = const(16)
-_RAW_HEIGHT: int = const(16)
-RAW: list[int] = open('circle.bin', 'rb').read()
-RAW_LENGTH: int = len(RAW) 
-
-_FONT_SIZE: int = const(0x04)
+_FONT_SIZE: int = const(0x01)
 ''' __Size N where N represents the font dimensions NxN__
 '''
 FONT_PAGE_SIZE: int = _BYTE // _FONT_SIZE
 ''' __Amount a characters a given font size will take per page__  
     Examples with a font size '0x01' indicate 8 and a font size '0x04' indicate 2
 '''
-FONT: dict[str, list[int]] = MICRO_FONT
-GRADIENT: list[list[int]] = MICRO_FONT_GRADIENT
+FONT: dict[str, list[int]] = BINARY_FONT
+GRADIENT: list[list[int]] = BINARY_FONT_GRADIENT
 GRADIENT_INCREMENTS: int = 256 // len(GRADIENT)
 
-CURSOR: tuple = (100, 30)
+class SSD1306:
+    commons: int
+    segments: int 
 
-buffer: bytearray = bytearray(_COMMONS * _SEGMENTS // _BYTE)
-i2c.writeto_mem(_SLAVE_ADDRESS, _CONTROL_BYTE | 0x40, buffer)
+    i2c: I2C
+    buffer: bytearray
 
-for _raw_byte_pointer in range(RAW_LENGTH):
-    # raw image information
-    raw_colunm_pointer: int = _raw_byte_pointer % _RAW_WIDTH
-    raw_row_pointer: int = _raw_byte_pointer // _RAW_WIDTH
+    def __init__(self, commons: int, segments: int, sda: int, scl: int):
+        self.commons, self.segments = commons, segments
+        self.buffer = bytearray(self.commons * self.segments // _BYTE)
 
-    raw_pixel: int = RAW[_raw_byte_pointer]
-    raw_pixel_representation: list[int] = GRADIENT[raw_pixel // GRADIENT_INCREMENTS]
+        self.i2c: I2C = I2C(sda = Pin(sda), scl = Pin(scl))
 
-    # buffer information
-    buffer_commons_pointer: int = raw_colunm_pointer * _FONT_SIZE + CURSOR[0]
-    buffer_segments_pointer: int = raw_row_pointer * _FONT_SIZE + CURSOR[1]
+        self.i2c.writeto_mem(_SLAVE_ADDRESS, _CONTROL_BYTE | 0x00, bytearray([
+            _MUX_RATIO, 0x3F,
+            _DISPLAY_OFFSET, 0x00,
+            _DISPLAY_START_LINE,
+            _SEGMENT_REMAP | 0x00,
+            _COM_OUTPUT_SCAN_DIRECTION | 0x00,
+            _COM_PINS_HARDWARE_CONFIGURATION, 0x12,
+            _CONTRAST_CONTROL, 0x7F,
+            _MEMORY_ADDRESS_MODE, 0x00,
+            _COLUMN_ADDRESS, 0x00, 0x7F,
+            _PAGE_ADDRESS, 0x00, 0x07,
+            _ENTIRE_DISPLAY | 0x00,
+            _NORMAL_DISPLAY | 0x00,
+            _OSCILLATOR_FREQUENCY, 0x80,
+            _CHARGE_PUMP, 0x14,
+            _DISPLAY | 0x01
+        ]))
+        self.i2c.writeto_mem(_SLAVE_ADDRESS, _CONTROL_BYTE | 0x40, self.buffer)
+    
+    def draw(self, path: str, width: int, height: int, position_x: int, position_y: int) -> None:
+        raw: list[int] = open('circle.bin', 'rb').read()
+        raw_length: int = len(raw) 
 
-    buffer_page_pointer: int = buffer_segments_pointer // _BYTE
-    page_offset: int = buffer_segments_pointer % _BYTE
+        cursor: tuple = (position_x, position_y)
 
-    # if buffer_page_pointer > 4: break
 
-    for _font_byte_pointer in range(_FONT_SIZE):   
-        if buffer_commons_pointer + _font_byte_pointer > _COMMONS - 1: break
-        if buffer_segments_pointer > _SEGMENTS - 1: break
+        for _raw_byte_pointer in range(raw_length):
+            # raw image information
+            raw_colunm_pointer: int = _raw_byte_pointer % width
+            raw_row_pointer: int = _raw_byte_pointer // width
 
-        raw_pixel_adjusted: int = raw_pixel_representation[_font_byte_pointer] << page_offset
-        raw_pixel_overflow: int = raw_pixel_adjusted >> 8
+            raw_pixel: int = raw[_raw_byte_pointer]
+            raw_pixel_representation: list[int] = GRADIENT[raw_pixel // GRADIENT_INCREMENTS]
 
-        print(f"{raw_pixel_adjusted:4}", end = " ")
-        # print(f"{buffer_segments_pointer:4}", end = " ")
+            # buffer information
+            buffer_commons_pointer: int = raw_colunm_pointer * _FONT_SIZE + cursor[0]
+            buffer_segments_pointer: int = raw_row_pointer * _FONT_SIZE + cursor[1]
 
-        buffer_overflow_page_pointer: int = buffer_page_pointer + 1
+            buffer_page_pointer: int = buffer_segments_pointer // _BYTE
+            page_offset: int = buffer_segments_pointer % _BYTE
 
-        if raw_pixel_overflow > 0 and buffer_overflow_page_pointer < _BYTE:
-            buffer[(buffer_overflow_page_pointer * _COMMONS) + buffer_commons_pointer + _font_byte_pointer] |= raw_pixel_overflow
+            # if buffer_page_pointer > 4: break
 
-        buffer[(buffer_page_pointer * _COMMONS) + buffer_commons_pointer + _font_byte_pointer] |= raw_pixel_adjusted
+            for _font_byte_pointer in range(_FONT_SIZE):   
+                if buffer_commons_pointer + _font_byte_pointer > self.commons - 1: break
+                if buffer_segments_pointer > self.segments - 1: break
+
+                raw_pixel_adjusted: int = raw_pixel_representation[_font_byte_pointer] << page_offset
+                raw_pixel_overflow: int = raw_pixel_adjusted >> 8
+
+                buffer_overflow_page_pointer: int = buffer_page_pointer + 1
+
+                if raw_pixel_overflow > 0 and buffer_overflow_page_pointer < _BYTE:
+                    self.buffer[(buffer_overflow_page_pointer * self.commons) + buffer_commons_pointer + _font_byte_pointer] |= raw_pixel_overflow
+
+                self.buffer[(buffer_page_pointer * self.commons) + buffer_commons_pointer + _font_byte_pointer] |= raw_pixel_adjusted
         
-i2c.writeto_mem(_SLAVE_ADDRESS, _CONTROL_BYTE | 0x40, bytearray(buffer)) 
+            self.i2c.writeto_mem(_SLAVE_ADDRESS, _CONTROL_BYTE | 0x40, bytearray(self.buffer)) 
+
+ssd1306: SSD1306 = SSD1306(128, 64, 16, 17)
+ssd1306.draw("circle.bin", 16, 16, 0, 0)
