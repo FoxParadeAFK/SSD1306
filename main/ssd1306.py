@@ -138,11 +138,13 @@ class SSD1306:
         self.i2c.writeto_mem(self.SLAVE_ADDRESS, self.CONTROL_BYTE | 0x40, self.buffer)
     
     def draw(self, path: str, width: int, height: int, position_x: int, position_y: int) -> None:
+        commons: int = self.COMMONS
+        segments: int = self.SEGMENTS
+
         raw: list[int] = open(file = path, mode = 'rb').read()
         raw_length: int = len(raw) 
 
         cursor: tuple = (position_x, position_y)
-
 
         for _raw_byte_pointer in range(raw_length):
             # raw image information
@@ -159,11 +161,9 @@ class SSD1306:
             buffer_page_pointer: int = buffer_segments_pointer // self.PAGE_SIZE
             page_offset: int = buffer_segments_pointer % self.PAGE_SIZE
 
-            # if buffer_page_pointer > 4: break
-
             for _font_byte_pointer in range(_FONT_SIZE):   
-                if buffer_commons_pointer + _font_byte_pointer > self.COMMONS - 1: break
-                if buffer_segments_pointer > self.SEGMENTS - 1: break
+                if buffer_commons_pointer + _font_byte_pointer > commons - 1: break
+                if buffer_segments_pointer > segments - 1: break
 
                 raw_pixel_adjusted: int = raw_pixel_representation[_font_byte_pointer] << page_offset
                 raw_pixel_overflow: int = raw_pixel_adjusted >> 8
@@ -171,11 +171,11 @@ class SSD1306:
                 buffer_overflow_page_pointer: int = buffer_page_pointer + 1
 
                 if raw_pixel_overflow > 0 and buffer_overflow_page_pointer < self.PAGE_SIZE:
-                    self.buffer[(buffer_overflow_page_pointer * self.COMMONS) + buffer_commons_pointer + _font_byte_pointer] |= raw_pixel_overflow
+                    self.buffer[(buffer_overflow_page_pointer * commons) + buffer_commons_pointer + _font_byte_pointer] |= raw_pixel_overflow
 
-                self.buffer[(buffer_page_pointer * self.COMMONS) + buffer_commons_pointer + _font_byte_pointer] |= raw_pixel_adjusted
+                self.buffer[(buffer_page_pointer * commons) + buffer_commons_pointer + _font_byte_pointer] |= raw_pixel_adjusted
         
-        self.i2c.writeto_mem(self.SLAVE_ADDRESS, self.CONTROL_BYTE | 0x40, bytearray(self.buffer)) 
+        self.i2c.writeto_mem(self.SLAVE_ADDRESS, self.CONTROL_BYTE | 0x40, self.buffer) 
 
 ssd1306: SSD1306 = SSD1306(id = 0, sda = 16, scl = 17)
-ssd1306.draw('circle.bin', 16, 16, 0, 0)
+ssd1306.draw('triangle.bin', 13, 13, 0, 0)
